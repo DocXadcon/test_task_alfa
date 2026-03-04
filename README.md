@@ -1,20 +1,22 @@
-## Запуск инфраструктуры
+## Запуск инфраструктуры (docker-compose)
 На этом этапе добавил в docker-compose:
-    entrypoint: >
+
+      entrypoint: >
       bash -c "airflow db init &&
                sleep 2 &&
                (airflow users create --username admin --password admin --firstname Admin --lastname User --role Admin --email admin@example.com || true) &&
                (airflow connections delete 'spark_default' || true) &&
-               airflow connections add 'spark_default' --conn-type 'spark' --conn-host 'local' --conn-extra '{\"queue\": \"default\", \"deploy-mode\": \"client\", \"spark-home\": \"/opt/spark\", \"spark-binary\": \"spark-submit\", \"namespace\": \"default\", \"master\": \"local[*]\"}' &&
+               airflow connections add 'spark_default' --conn-type 'spark' --conn-host 'local' --conn-extra '{\"queue\": \"default\", \"deploy-mode\": 
+               \"client\", \"spark-home\": \"/opt/spark\", \"spark-binary\": \"spark-submit\", \"namespace\": \"default\", \"master\": \"local[*]\"}' &&
                (airflow connections delete 'postgres_default' || true) &&
-               airflow connections add 'postgres_default' --conn-type 'postgres' --conn-host 'postgres' --conn-login 'airflow' --conn-password 'airflow' --conn-schema 'postgres' --conn-port '5432' &&
-
+               airflow connections add 'postgres_default' --conn-type 'postgres' --conn-host 'postgres' --conn-login 'airflow' --conn-password 'airflow' 
+               --conn-schema 'postgres' --conn-port '5432' &&
                mkdir -p /usr/local/airflow/logs"
 
 Дополнительно я сделал команды удаления учетной записи и коннекторов, чтобы при перезапуске образа
 не было падания с ошибкой, что такие объекты уже существуют
 
-## Реализация
+## Реализация (dags, spark_scripts, init-scripts)
 Чтобы настроить атомарность, то я создаю шаблонный Spark-скрипт, который 
 будет принимать параметры и универсально читать данные каждого года (а не создавать
 отдельно для каждого года свой скрипт).
@@ -35,19 +37,19 @@
 через секреты и они не выводились в открытом виде в логах при выполнении
 
 Для всех дагов указывал теги для лучшего поиска среди пайплайнов. Так же 
-указывал параметр dagrun_timeout=datetime.timedelta(minutes=60), чтобы зависший или слишком 
+указывал параметр `dagrun_timeout=datetime.timedelta(minutes=60)`, чтобы зависший или слишком 
 загруженный поток уходил в ошибку, не занимая ресурсы.
 
 Для загрузки данных из raw слоя в stage настроил динамический поиск таблиц, которые подходят
 под предметную сущность, имеют похожий шаблон наименования. Реализовал минимальную очистку некачественных данных, указал нужный разделитель строк для Spark. 
-Использовал .option("batchsize", "20000"), чтобы даные загружались батчами (блоками), иногда при загрузке через jdbc БД вставляет данные построчно, что создает нагрузку и увеличивает время выполнения.
+Использовал `.option("batchsize", "20000")`, чтобы даные загружались батчами (блоками), иногда при загрузке через jdbc БД вставляет данные построчно, что создает нагрузку и увеличивает время выполнения.
 Разные маски дат, которые были столбцами в raw слое привел к единому виду в одном поле слоя stage.
 На каждом слое строго добавлял базовые технические поля в таблицы.
 
 Учитывал индепендность, то есть все даги перезапускаются, не падают в ошибку, не создают дубликаты.
-Для этого в spark-скриптах использовал .mode("overwrite").
+Для этого в spark-скриптах использовал `.mode("overwrite")`.
 Во всем решении тестового задания избегал хардкодинга, использовал безопасный код (os, коннекторы Airflow, динамическая реализация)**
 
 
-## Jupyter
+## Jupyter (notebooks\covid_death_analytics_pipeline.ipynb)
 В данном инструменте реализовал аналитические рассчеты для визуализации в разном виде: статистика, диграмма, график
